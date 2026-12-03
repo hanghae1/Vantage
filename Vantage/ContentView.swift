@@ -1155,6 +1155,8 @@ enum DraftEngine {
 
 struct ContentView: View {
     @StateObject private var patchSync = PatchSyncManager.shared
+    @StateObject private var lcu = LCUManager.shared
+    @State private var showLCUPopover: Bool = false
     @ObservedObject private var l10n = LanguageManager.shared
     @State private var selectedTab: DraftTab = .laneCounter
     @State private var searchText: String = ""
@@ -1279,9 +1281,50 @@ struct ContentView: View {
         .onChange(of: draftMyRole) { _, _ in selectedRecommendation = nil }
         .onChange(of: searchText) { _, _ in selectedRecommendation = nil }
         .task {
+            lcu.startPolling()
             await runPatchSync()
         }
+        .onChange(of: lcu.latestSnapshot) { _, snapshot in
+            guard let snapshot else { return }
+            withAnimation(.snappy(duration: 0.2)) {
+                if let role = snapshot.myRole {
+                    draftMyRole = role
+                    laneMyRole = role
+                }
+                if !snapshot.allySlots.isEmpty {
+                    allySlots = snapshot.allySlots
+                }
+                if !snapshot.enemyPicks.isEmpty {
+                    enemyPicks = snapshot.enemyPicks
+                }
+                if let opp = snapshot.laneOpponent {
+                    laneEnemy = opp
+                }
+            }
+        }
         .background(keyboardShortcutLayer)
+    }
+
+
+    private var lcuStatusColor: Color {
+        switch lcu.state {
+        case .inChampSelect: return .green
+        case .connected: return .blue
+        case .disconnected, .disabled: return .gray
+        }
+    }
+
+    private var lcuStatusLabel: String {
+        switch lcu.state {
+        case .inChampSelect:
+            return l10n.t("픽창 실시간 동기화 중", "Live Champ Select Sync", "选人实时同步中")
+        case .connected:
+            return l10n.t("롤 클라이언트 연결됨 (대기 중)", "LoL Client Connected (Idle)", "客户端已连接（等待中）")
+        case .disconnected:
+            return l10n.t("롤 클라이언트 대기 중", "Waiting for LoL Client", "等待英雄联盟客户端")
+        case .disabled:
+            return l10n.t("실시간 감지 꺼짐", "Live Sync Off", "实时同步已关闭")
+        }
     }
 
     private var patchStatusColor: Color {
@@ -1407,6 +1450,45 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .help(l10n.t("클릭해서 최신 패치 동기화", "Click to sync latest patch", "点击同步最新版本"))
+                    Button {
+                        showLCUPopover.toggle()
+                    } label: {
+                        HStack(spacing: 4.5) {
+                            Circle()
+                                .fill(lcuStatusColor)
+                                .frame(width: 6, height: 6)
+                            Text(lcu.state == .inChampSelect ? "LIVE" : "LCU")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(lcu.state == .inChampSelect ? Color.green : Color.secondary)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background((lcu.state == .inChampSelect ? Color.green : Color.primary).opacity(lcu.state == .inChampSelect ? 0.14 : 0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.t("롤 클라이언트 실시간 밴픽 감지", "LoL Client Live Draft Sync", "英雄联盟客户端实时选人同步"))
+                    .popover(isPresented: $showLCUPopover, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 6) {
+                                Circle().fill(lcuStatusColor).frame(width: 8, height: 8)
+                                Text(lcuStatusLabel)
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            Toggle(isOn: $lcu.isEnabled) {
+                                Text(l10n.t("실시간 픽창 자동 감지", "Auto-detect Champ Select", "自动检测选人界面"))
+                                    .font(.system(size: 11.5))
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+
+                            Text(l10n.t("롤 클라이언트 픽창에 들어가면 아군·적군·내 포지션을 자동으로 반영합니다.", "Automatically syncs allies, enemies, and your role during Champion Select.", "进入选人界面时自动同步我方、敌方英雄及你的位置。"))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(14)
+                        .frame(width: 260)
+                    }
                 }
             }
 
