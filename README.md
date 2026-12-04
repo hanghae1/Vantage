@@ -4,7 +4,7 @@
 
 > **Supported Languages:** 한국어 (Korean) · English · 简体中文 (Simplified Chinese)
 
-![Downloads](https://img.shields.io/github/downloads/아이디/레포이름/total)
+![Downloads](https://img.shields.io/github/downloads/hanghae1/Vantage/total)
 ---
 
 ## Screenshots
